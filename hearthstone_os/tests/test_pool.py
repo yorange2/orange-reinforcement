@@ -21,11 +21,16 @@ class TestFullPool(unittest.TestCase):
         self.assertFalse(any(cid.endswith("t") for cid in pool))
 
     def test_pool_open_flag_excludes_exactly_the_registry(self):
-        """D1 开关：include_pool_open=False 恰好剔除注册表里的开放池卡。"""
+        """D1 开关：include_pool_open=False 恰好剔除注册表里在池内的卡。
+
+        D3 起引擎侧 `pool_open_card_ids()` 含扩展卡（2026-08-09 实测 37 个），
+        其中 EDR_524/EDR_528 同时是简化债卡（账本 §14.1），被债务过滤先剔除，
+        所以断言口径是「剔除的恰好是注册表 ∩ 池」，而不是注册表全量。
+        """
         pool = decks.full_pool()
         closed = decks.full_pool(include_pool_open=False)
         open_ids = set(os.GameEnv.pool_open_card_ids())
-        self.assertEqual(len(pool) - len(closed), len(open_ids))
+        self.assertEqual(len(pool) - len(closed), len(open_ids & set(pool)))
         self.assertTrue(set(closed) <= set(pool))
         self.assertFalse(open_ids & set(closed))
 

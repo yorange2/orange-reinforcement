@@ -1,10 +1,11 @@
-"""M5 冒烟测试：卡池扩展与保真（潜行/扰咒机制、全构筑池、特征 v7+）。
+"""M5 冒烟测试：卡池扩展与保真（潜行/扰咒机制、全构筑池、特征 v8）。
 
-验证口径（路线图 M5）：
+验证口径（路线图 M5 + D3 收尾）：
 - 潜行：丛林豹上场后不能被攻击；攻击后破潜行（orange-stone #72）
 - 扰咒：精灵龙不能被法术指定为目标（orange-stone #73）
-- 全构筑池（经典 + 核心系列）：668 张可用（含开放池；不含 → 659），随机套牌压力测试 200 局无异常
-- 特征 v7+：223 维（47 动作 + 176 局面，卡面文本块）
+- 全构筑池：随机套牌压力测试 200 局无异常（池数字见 `decks.full_pool()`——
+  D3 口径标准池待引擎侧 all_card_ids 暴露扩展卡后更新）
+- 特征 v8：232 维（47 动作 + 185 局面，卡面文本块 + D3 新机制块 9 维）
 
 用法：
     .venv/bin/python -m tools.orange_stone_m5_smoke
@@ -61,11 +62,12 @@ def section_elusive() -> None:
 
 
 def section_pool() -> None:
-    """全构筑池（经典 + 核心系列）+ 压力测试。"""
-    print("=== 全构筑池（经典 + 核心系列）===")
+    """标准构筑池（经典 + 核心 + 五个 2025–2026 扩展）+ 压力测试。"""
+    print("=== 标准构筑池 ===")
     pool = decks.full_pool()
     assert len(pool) > 300, f"构筑池只有 {len(pool)} 张，应该 >300"
-    print(f"  ✓ 构筑池 {len(pool)} 张（716 ALL_CARDS − 简化债 − 47 衍生物 − 硬币）")
+    print(f"  ✓ 构筑池 {len(pool)} 张（1705 all_card_ids − 简化债 − 衍生物 − 硬币；"
+          f"含开放池 {len(pool) - len(decks.full_pool(include_pool_open=False))} 张）")
 
     bad = []
     for s in range(200):
@@ -88,12 +90,13 @@ def section_pool() -> None:
 
 
 def section_features() -> None:
-    """特征 v7+：223 维（含卡面文本块）。"""
-    print("=== 特征 v7+ ===")
-    assert FEATURE_DIM == 223, f"v7+ 应定版 223 维，实际 {FEATURE_DIM}"
-    assert ACTION_DIM == 47 and STATE_DIM == 176, \
+    """特征 v8：232 维（含卡面文本块 + D3 新机制块）。"""
+    print("=== 特征 v8 ===")
+    assert FEATURE_DIM == 232, f"v8 应定版 232 维，实际 {FEATURE_DIM}"
+    assert ACTION_DIM == 47 and STATE_DIM == 185, \
         f"布局不对: {ACTION_DIM} + {STATE_DIM}"
-    print(f"  ✓ v7+ = {FEATURE_DIM} 维（动作 {ACTION_DIM} + 局面 {STATE_DIM}，卡面文本块）")
+    print(f"  ✓ v8 = {FEATURE_DIM} 维（动作 {ACTION_DIM} + 局面 {STATE_DIM}，"
+          f"卡面文本块 + 新机制块）")
 
 
 def main() -> None:
