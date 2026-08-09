@@ -99,22 +99,38 @@ def build_deck(ids: list[str]) -> list[str]:
 #: 在 2026-08-07 由 battlecry-target-debt roadmap 收尾后，`_load_debt_ids()` 提取
 #: 0 个 ID。核心系列全落地（core-set-roadmap W0~W8，PR #116–#128）后卡池 = 716 −
 #: 0 债 − 47 衍生物 − 硬币 = 668（含开放池 9 张；`include_pool_open=False` → 659，
-#: 重编 wheel 后实测，2026-08-08）。核心卡的简化以 `//!` 文件头登记（W6/W8 文件
-#: 头），未用逐卡 "simplified" 标记，故不进入债集合；若未来新增简化卡，按账本的
-#: 维护约定登记：卡离开账本（实现 + F5 差分验证）后删掉源码注释里的 "simplified"
-#: 字样，并失效 ~/.cache/orange_stone_debt_ids.txt 缓存。
+#: 重编 wheel 后实测，2026-08-08）。**D3 收尾（2026-08-09）glob 扩展覆盖五个
+#: 2025–2026 扩展波组**（exp_edr/exp_tlc/exp_tmw/exp_cata/exp_jail 的 w*.rs）：
+#: 扩展卡逐卡 `/// (simplified: …)` 标记被同一条注释→常量扫描器提取，登记在
+#: 账本 §14~§28（2026-08-09 扫描各组的 id 数与抽查对照见 `_load_debt_ids()` 注释）。
+#: 引擎侧 PR #165 把 `all_card_ids()` 链上 HANDWRITTEN_EXPANSION_CARDS 后，
+#: 实测 all_card_ids = 1705（716 ALL_CARDS + 989 扩展手写卡），**标准池 =
+#: 1448**（含开放池 35 张；`include_pool_open=False` → 1413）——经典 413 张
+#: 保留在构筑池（狂野语义：玩家可组经典卡），但引擎采样窗口已切 is_standard
+#: （D3-1），经典不再被随机池/发现引用（经典退池）。核心卡的简化以 `//!`
+#: 文件头登记（W6/W8 文件头），未用逐卡 "simplified" 标记，故不进入债集合；
+#: 若未来新增简化卡，按账本的维护约定登记：卡离开账本（实现 + F5 差分验证）
+#: 后删掉源码注释里的 "simplified" 字样，并失效 ~/.cache/orange_stone_debt_ids.txt
+#: 缓存。
 
-#: 全卡池（ALL_CARDS 716 张，含硬币/衍生物；过滤掉不干净的定义后由
-#: `full_pool()` 给出可用的构筑池——经典 413 + 核心系列 270 张）。
+#: 全卡池（引擎 `all_card_ids()` 的当前枚举，见 `full_pool()` 的 D3 注记；
+#: 过滤掉不干净的定义后由 `full_pool()` 给出可用的构筑池）。
 def full_pool(include_pool_open: bool = True) -> list[str]:
-    """全构筑池（经典 + 核心系列）：ALL_CARDS 里所有可入套牌的卡。
+    """标准构筑池（D3 口径：经典 + 核心系列 + 五个 2025–2026 扩展）。
+
+    池的数据源是 `os.GameEnv.all_card_ids()`（引擎侧 PR #165 起 = ALL_CARDS
+    + HANDWRITTEN_EXPANSION_CARDS，实测 1705 个 id；五扩展前缀 EDR/TLC/TIME/
+    CATA/JAIL 全数在列）。2026-08-09 实测：**1448 张**（含开放池 35 张；
+    `include_pool_open=False` → 1413）。经典卡保留在构筑池（狂野语义），但
+    引擎采样窗口已切 is_standard（D3-1，经典退池：不再被随机池/发现引用）。
 
     过滤规则（路线图 §5 风险对策——训练卡池只用已实现且语义一致的卡）：
     - 去掉硬币（GAME_005）与纯衍生物（id 以 't' 结尾）
     - 去掉引擎侧有简化债注释的卡（`_load_debt_ids()` 由 orange-stone 源码核对，
-      glob 覆盖 classic_*.rs 与 core_*.rs；2026-08-08 为空集）
+      glob 覆盖 classic_*.rs、core_*.rs 与五组 exp_*_w*.rs；2026-08-09 实测
+      118 个 id，分组见 `_load_debt_ids()` 注释）
     - 默认**保留**开放池卡（`include_pool_open=True`，roadmap D1 决策：池封闭时
-      收进心灵视界/思维窃取/心灵游戏/游学者周卓等 9 张读对手牌的卡）；将来支持
+      收进心灵视界/思维窃取/心灵游戏/游学者周卓等读对手牌的卡）；将来支持
       更多系列时把默认值翻成 False 即闭池，引擎不用动（开放池注册表见
       orange-stone docs/finished/pool-openness.md）
     实测每张卡都能正常打出（tools/orange_stone_m5_smoke.py 的卡池压力测试）。
@@ -144,12 +160,23 @@ def _load_debt_ids() -> set[str]:
     `pub const` 正上方），所以从注释行向后找**下一个** `pub const` 才是
     正确的卡。之前按整块正则切分会把注释记到**上一张**卡头上（2026-08-06
     审计发现：321 卡池里混进约 12 张简化卡、漏掉约 15 张干净卡）。
+
+    D3 收尾实测（2026-08-09，glob 扩展覆盖五组 exp_*_w*.rs）：扫描出
+    118 个 id——EDR 65 + FIR 24（exp_edr_w5 的 Embers of the World Tree 波）
+    + TIME 12（exp_tmw_*，卡 id 前缀是 TIME_）+ TLC 10 + JAIL 7；CATA 0、
+    经典/核心系 0。逐卡抽查对照账本 §14~§28 全部命中（EDR_845/EDR_888/
+    EDR_102/FIR_900/TIME_005/TIME_619/JAIL_122 等）；账本里不在扫描集合的
+    行是已清偿（源码里的 "(simplified: …)" 标记已删，如 EDR_970）或不是
+    CardDef 常量（英雄技能效果，如 EDR_449p 的 ImbuedHeroPower），均为正确
+    行为。引擎侧 PR #165 让扩展卡进池后，这 118 个 id 都在 1705 枚举内、
+    被 `full_pool()` 正确剔除（实测债务 ∩ 池 = 0，无漏网）。
     """
     import os as _os
 
     cache = _os.path.expanduser("~/.cache/orange_stone_debt_ids.txt")
     if _os.path.exists(cache):
-        return set(open(cache).read().split())
+        with open(cache) as f:
+            return set(f.read().split())
     # 运行时解析源码（仓库就在旁边）
     src_dir = _os.path.join(_os.path.dirname(_os.path.abspath(__file__)),
                             "..", "..", "orange-stone", "src", "cards")
@@ -157,8 +184,12 @@ def _load_debt_ids() -> set[str]:
     import glob as _glob
     import re as _re
     # 经典 + 核心系列（core-set-roadmap D4：简化债扫描覆盖核心卡；核心卡的
-    # 简化登记在文件头 `//!`，逐卡 `///` 标记时才会被这里提取）
-    for pattern in ("classic_*.rs", "core_*.rs"):
+    # 简化登记在文件头 `//!`，逐卡 `///` 标记时才会被这里提取）+ 2025–2026
+    # 扩展五组波文件（D3 收尾，2026-08-09：扩展卡的简化登记在逐卡
+    # `/// (simplified: …)` 注释，账本 §14~§28；glob 覆盖 exp_*_w*.rs 的所有波）
+    for pattern in ("classic_*.rs", "core_*.rs",
+                    "exp_edr_w*.rs", "exp_tlc_w*.rs", "exp_tmw_w*.rs",
+                    "exp_cata_w*.rs", "exp_jail_w*.rs"):
         for f in _glob.glob(_os.path.join(src_dir, pattern)):
             lines = open(f).read().split("\n")
             for i, line in enumerate(lines):
@@ -189,7 +220,11 @@ def _load_debt_ids() -> set[str]:
 
 
 def random_deck(rng: "random.Random | None" = None) -> list[str]:
-    """从全经典构筑池随机组 30 张（M5 套牌构筑逻辑，模型要适应不同对局分布）。"""
+    """从标准构筑池随机组 30 张（M5 套牌构筑逻辑，模型要适应不同对局分布）。
+
+    D3 口径下标准池含五个 2025–2026 扩展；引擎侧 `all_card_ids()` 未暴露
+    扩展卡前（blocker，见 `full_pool()`），实际抽的是 ALL_CARDS 池。
+    """
     import random as _random
 
     if rng is None:

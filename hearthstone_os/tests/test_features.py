@@ -6,7 +6,14 @@ import unittest
 
 from .. import decks
 from ..env import Env
-from ..features import ACTION_DIM, FEATURE_DIM, STATE_DIM, STATE_OFFSET, batch_features
+from ..features import (
+    ACTION_DIM,
+    FEATURE_DIM,
+    S_MECH,
+    STATE_DIM,
+    STATE_OFFSET,
+    batch_features,
+)
 
 
 def make_state(seed: int = 0):
@@ -24,8 +31,10 @@ class TestDims(unittest.TestCase):
     def test_dim_layout(self):
         self.assertEqual(FEATURE_DIM, ACTION_DIM + STATE_DIM)
         self.assertEqual(STATE_OFFSET, ACTION_DIM)
-        # v7+ 定版 223 维（47 动作 + 176 局面，M5 卡面文本块），见 features.py 头注释
-        self.assertEqual(FEATURE_DIM, 223)
+        # v8 定版 232 维（47 动作 + 185 局面：M5 卡面文本块 + D3 新机制块 9 维），
+        # 见 features.py 头注释
+        self.assertEqual(FEATURE_DIM, 232)
+        self.assertEqual(S_MECH, 9)
 
     def test_batch_features_shape(self):
         env = make_state()
@@ -57,10 +66,34 @@ class TestDims(unittest.TestCase):
         actions = env.legal_actions()
         first = batch_features(obs, actions, going_first=1.0)
         second = batch_features(obs, actions, going_first=0.0)
-        # 先后手在 S_OTHER 的倒数第二维（bias 前一位）
-        idx = STATE_OFFSET + STATE_DIM - 2
+        # 先后手在 S_OTHER 的倒数第二维（bias 前一位）；v8 的 S_MECH 块追加在
+        # 特征列表末尾（既有下标不动），所以从末尾往前数要跳过它
+        idx = STATE_OFFSET + STATE_DIM - S_MECH - 2
         self.assertEqual(first[0, idx], 1.0)
         self.assertEqual(second[0, idx], 0.0)
+
+    def test_mechanic_block_reads_new_view_fields(self):
+        """v8 新机制块：追加在特征列表末尾，读取结构化视图的新字段（归一化）。"""
+        env = make_state()
+        obs = env.observe()
+        actions = env.legal_actions()
+        rows = batch_features(obs, actions, going_first=1.0)
+        mech = rows[0, STATE_OFFSET + STATE_DIM - S_MECH:]
+        expected = [
+            obs.me.quest_progress / 10.0,
+            obs.me.quest_target / 10.0,
+            obs.opponent.quest_progress / 10.0,
+            obs.opponent.quest_target / 10.0,
+            obs.me.imbue_count / 10.0,
+            obs.me.corpses / 30.0,
+            obs.opponent.corpses / 30.0,
+            obs.me.location_durability / 3.0,
+            obs.opponent.location_durability / 3.0,
+        ]
+        for got, want in zip(mech, expected):
+            self.assertAlmostEqual(got, want, places=5)
+        # 既有局面特征的下标不动：bias 仍在 S_MECH 块前一位
+        self.assertEqual(rows[0, STATE_OFFSET + STATE_DIM - S_MECH - 1], 1.0)
 
     def test_keyword_onehot_has_5_dims(self):
         env = make_state()

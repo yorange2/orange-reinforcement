@@ -1,14 +1,18 @@
-"""把 (局面, 某个候选动作) 编码成定长向量（v7+，223 维）。
+"""把 (局面, 某个候选动作) 编码成定长向量（v8，232 维）。
 
 v7 是把 `hearthstone/features.py` 的 v5/v6 思路（48→76→197→251 的演进）
 移植到 orange-stone 结构化视图上的版本（199 维）；**v7+（M5）在引擎补上
-卡面文本视图字段后把 A_TEXT / S_TEXT 块加了回来，223 维**：
+卡面文本视图字段后把 A_TEXT / S_TEXT 块加了回来，223 维**；**v8（D3 收尾）
+在局面尾追加新机制块（引擎观测 168→177 的对应物），232 维**：
 
 - **关键词**：视图暴露 5 个（嘲讽/圣盾/潜行/风怒/冲锋）+ 冻结/能动/可出；
   M5 补了扰咒（elusive，orange-stone #73）
 - **卡面文本**（M5）：`A_TEXT` 16 维 = 标签（战吼/亡语/光环/触发）+ 战吼/
   法术量级（damage/draw/summon/buff/heal/freeze/destroy）+ 亡语量级 + 光环
   量级；`S_TEXT` 8 维 = 双方场上带文本随从数。战吼/法术共用 battlecry 槽。
+- **新机制**（v8，D3）：`S_MECH` 9 维追加在局面特征末尾——任务进度/目标
+  （双方，/10）、灌注层数（己方，/10）、尸体数（双方，/30）、地点耐久
+  （双方，/3），归一化分母与引擎 obs.rs 的 +9 块一致；既有索引原样不动。
 - **无先知特征**（v6 的 oracle）：orange-stone 绑定层不暴露对手手牌
   （`opponent.hand` 恒为空），非对称价值头无从谈起。
 - **无英雄技能/职业**：当前引擎英雄没有英雄技能（M2 核实）。
@@ -62,9 +66,13 @@ S_HAND_CARDS = 5 * 3           # 手牌逐卡（前 3 低费可出）：费/攻/
 S_TEXT = 4 + 4
 S_LETHAL = 2                   # 斩杀检测
 S_OTHER = 4                    # 牌堆/对手手牌/先后手/bias
+#: 新机制块（v8，D3 收尾）：任务进度/目标（双方）+ 灌注（己方）+ 尸体（双方）
+#: + 地点耐久（双方）——追加在特征列表末尾，既有下标不动（与引擎 obs 的
+#: 168→177 追加方式一致）
+S_MECH = 4 + 1 + 2 + 2
 
 STATE_DIM = (S_BASE + S_WEAPON + S_HAND + S_BOARD + S_BOARD_SLOTS
-             + S_HAND_CARDS + S_TEXT + S_LETHAL + S_OTHER)
+             + S_HAND_CARDS + S_TEXT + S_LETHAL + S_OTHER + S_MECH)
 
 STATE_OFFSET = ACTION_DIM
 FEATURE_DIM = ACTION_DIM + STATE_DIM
@@ -386,6 +394,17 @@ def _state_features(obs, going_first: float) -> List[float]:
         obs.opponent.hand_count / 10.0,
         going_first,
         1.0,  # bias
+        # 新机制块（v8，D3 收尾）：任务进度/目标（双方）、灌注（己方）、
+        # 尸体（双方）、地点耐久（双方）；归一化分母与引擎 obs.rs 一致
+        obs.me.quest_progress / 10.0,
+        obs.me.quest_target / 10.0,
+        obs.opponent.quest_progress / 10.0,
+        obs.opponent.quest_target / 10.0,
+        obs.me.imbue_count / 10.0,
+        obs.me.corpses / 30.0,
+        obs.opponent.corpses / 30.0,
+        obs.me.location_durability / 3.0,
+        obs.opponent.location_durability / 3.0,
     ]
 
 

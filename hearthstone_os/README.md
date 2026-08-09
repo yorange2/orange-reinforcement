@@ -20,7 +20,7 @@ hearthstone_os/
 ├── bots.py       # random / greedy / rule 三个手写 bot
 ├── arena.py      # duel/matrix 胜率矩阵 + play_game/evaluate/final_reward（训练评测口径）
 ├── decks.py      # G9 子集卡池（28 张两引擎语义一致的卡）+ vanilla 镜像套牌
-├── features.py   # 特征 v7（199 维：31 动作 + 168 局面，结构化视图上移植 v5/v6 思路）
+├── features.py   # 特征 v8（232 维：47 动作 + 185 局面，结构化视图上移植 v5/v6 思路）
 ├── policy.py     # PPO 网络与智能体（hearthstone/policy.py 平移，无先知价值头）
 ├── search.py     # 整回合 beam 搜索（Env.clone() 恢复，rosetta 做不到的收益）
 ├── train.py      # PPO+GAE(λ=0.5) 训练入口
@@ -117,10 +117,22 @@ G9 子集镜像卡组（`decks.vanilla()`，15 种 × 2），胜率矩阵每对 
 
 - **特征 v7+ = 223 维**（47 动作 + 176 局面）：引擎补上卡面文本视图字段后，
   A_TEXT/S_TEXT 块回归（标签 + 战吼/法术量级 + 亡语量级 + 光环量级）
+- **特征 v8 = 232 维**（D3 收尾，2026-08-09）：局面尾追加 9 维新机制块
+  （任务进度/目标 × 双方、灌注、尸体 × 双方、地点耐久 × 双方），
+  既有下标不动；引擎观测同步 168→177（D3-1 PR #163）
+- **D3 标准池**（2026-08-09 实测）：`all_card_ids()` 引擎侧 PR #165 后 =
+  1705（716 ALL_CARDS + 989 扩展手写卡）；`full_pool()` = **1448 张**
+  （含开放池 35 张，`include_pool_open=False` → 1413）——经典 413 张保留
+  在构筑池（狂野语义），引擎采样窗口已切 is_standard（经典退池：不再被
+  随机池/发现引用）；简化债 118 张与衍生物全部剔除（债务 ∩ 池 = 0）
+- **扩展债务扫描**（2026-08-09）：glob 覆盖五组 exp_*_w*.rs 后 `_load_debt_ids()`
+  提取 118 个扩展简化 id（EDR 65 + FIR 24 + TIME 12 + TLC 10 + JAIL 7，
+  账本 §14~§28 抽查命中；CATA/经典/核心 0）
 - **潜行/扰咒入池**（orange-stone #72/#73）：丛林豹/荆棘谷猛虎/拉文霍德
   刺客真潜行、精灵龙真扰咒（法术不能以它为目标的枚举与结算两侧都堵上）
-- **全经典构筑池 321 张**（410 ALL_CARDS − 68 简化债 − 衍生物/硬币），
-  `random_deck()` 随机组牌；200 局压力测试全部正常完局
+- **标准构筑池 1448 张**（1705 all_card_ids − 118 简化债 − 衍生物（t 结尾，
+  与债集合部分重叠）− 硬币；含开放池 35 张，`include_pool_open=False` → 1413），
+  `random_deck()` 随机组牌；200 局压力测试全部正常完局（池内每张卡都可打出）
 - **全卡池训练**（`train --pool full`，30k × 3 seed，随机组牌）：
 
 | 选手（全卡池口径，321 卡池） | vs random | vs greedy | vs rule |
