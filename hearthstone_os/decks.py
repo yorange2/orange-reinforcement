@@ -222,8 +222,7 @@ def _load_debt_ids() -> set[str]:
 def random_deck(rng: "random.Random | None" = None) -> list[str]:
     """从标准构筑池随机组 30 张（M5 套牌构筑逻辑，模型要适应不同对局分布）。
 
-    D3 口径下标准池含五个 2025–2026 扩展；引擎侧 `all_card_ids()` 未暴露
-    扩展卡前（blocker，见 `full_pool()`），实际抽的是 ALL_CARDS 池。
+    D3 口径下标准池含五个 2025–2026 扩展（full_pool() 实测 1448 张）。
     """
     import random as _random
 

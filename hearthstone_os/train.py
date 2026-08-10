@@ -175,7 +175,10 @@ def train_parallel(args: argparse.Namespace) -> PolicyAgent:
     # 座位轮换：偶数局坐 P1，奇数局坐 P2
     perspectives = [0 if i % 2 == 0 else 1 for i in range(n)]
     seeds = [rng.randrange(1 << 30) for _ in range(n)]
-    batch = BatchedEnv(n, vanilla(), seeds, perspectives=perspectives,
+    # D3 口径：--pool full 在批量路径也生效——整批共享一副随机组的
+    # 标准池套牌（与旧批量口径一致；单进程路径仍是每局随机组牌）。
+    deck = random_deck(rng) if args.pool == "full" else vanilla()
+    batch = BatchedEnv(n, deck, seeds, perspectives=perspectives,
                        bot="none", terminal_reward="health_scaled")
     bots = [build_opponent(args.opponent, rng) for _ in range(n)]
 
