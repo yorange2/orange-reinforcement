@@ -159,6 +159,45 @@ G9 子集镜像卡组（`decks.vanilla()`，15 种 × 2），胜率矩阵每对 
 - 3 万局 × 3 seed 在 M3 Pro 上约 6 分钟/seed（`--parallel 8`）
 - 旧权重保留为 `models/agent_full_s{0,1,2}.pre-pr108.pt`（模型目录被 gitignore）
 
+### 2026-08-11 标准池重训（D3 收尾，1448 卡池）
+
+池从 392 张切到标准池 1448 张（D3，见上），引擎又修了三轮语义（批量训练
+路径 PPO 更新分布错位 #42、全批反传峰值内存 #43、引擎侧 Curator 抽牌死循环
+orange-stone #168——旧权重全部作废）。训练第一次让**训练与评测口径一致**
+（都是标准池随机组牌）；评测给 `bench` 加了 `--pool full`（PR #43）。训到
+一半还撞上 Curator 死循环把训练打崩 4 次，修完才跑完（详见 orange-stone #168）。
+
+**标准池口径**（`bench --pool full`，每格 400 局，seed 999，先后手轮换，
+不带搜索）：
+
+| 选手（标准池口径，1448 卡池） | vs random | vs greedy | vs rule |
+| --- | --- | --- | --- |
+| agent_full（PPO+GAE 3 万局 × 3 seed） | 95.5-98.2% | 58.5-60.2% | **52.5-53.2%** |
+
+**vanilla 口径**（`bench`，与历史表同构，分布外）：
+
+| 选手（vanilla 镜像组） | vs random | vs greedy | vs rule |
+| --- | --- | --- | --- |
+| agent_full（同权重） | 99.8-100% | 49.2-59.5% | **29.5-46.5%** |
+
+- 口径：`--pool full --episodes 30000 --parallel 4 --seed {0,1,2}`，
+  评测 400 局/格、seed 999、先后手轮换、不带搜索（搜索增量对规则对手
+  无意义，省一半时间）
+- 对角线校准正常：标准池口径 rule vs rule = 50.5%、greedy 51.5%、random
+  49.2%；vanilla 口径 rule vs rule = 50.0% —— 全部在 50% ± 2pp 内
+- **不要把这解读为「变强/变弱」**：标准池口径 vs rule（53%）低于历史
+  （62-69%），但卡池 392 → 1448（近 4×）、引擎语义改了多轮（法术伤害
+  管线 #108、战吼目标、#168 修复）、训练与评测口径**第一次真正一致**——
+  三者一起变，只能说「量级相当，且这次稳定得多」：vs rule 的 seed 间跨度
+  0.7pp，历史是 3.5~6.5pp
+- **分布外泛化差是预期**：模型只见过标准池随机组，vanilla 固定组上 vs rule
+  掉到 29.5~46.5%（seed 2 最差 29.5%）、seed 间跨度 17pp。训练日志的最终
+  评测（vanilla 口径）与 bench 完全一致（s0 都是 46.5%），自洽
+- 3 万局 × 3 seed 约 12 分钟/seed（`--parallel 4`，M3 Pro）
+- 权重存档：本轮 `agent_full_s{0,1,2}.standard.pt`；旧权重保留为
+  `agent_full_s{0,1,2}.pre-pr108.pt`（法术伤害管线接通前）和
+  `agent_full_s{0,1,2}.pt`（392 卡池，PR #108 之后）；模型目录被 gitignore
+
 - **外部 SabberStone 对照**（orange-stone F5 补完）：dotnet 驱动镜像
   attack-trade 场景，两个模拟器结果一致（orange-stone #75）
 - 简化债卡（68 张，如 Tauren Warrior 的 enrage）按路线图风险对策排除在
