@@ -119,8 +119,15 @@ def evaluate(
     games: int = 400,
     seed: int = 0,
     rotate: bool = True,
+    pool: str = "vanilla",
 ) -> MatchStats:
-    """`agent` 对 `opponent` 规则机器人，先后手轮换。"""
+    """`agent` 对 `opponent` 规则机器人，先后手轮换。
+
+    `pool="full"` 时每局从标准构筑池随机组一副牌，两边同构（镜像口径不变，
+    只是套牌从固定的 vanilla 换成逐局随机）——训练用 `--pool full` 时，
+    只在 vanilla 上评测测不到池里任何一张扩展卡。牌组由 `seed + game`
+    决定，所以同 seed 可复现。
+    """
     wins = draws = 0
     health: List[int] = []
     turns: List[int] = []
@@ -131,7 +138,9 @@ def evaluate(
             BOTS[opponent](seed=seed + game * 2 + i) for i in range(2)
         ]
         players[seat - 1] = agent
-        result = play_game(players, seed=seed + game)
+        deck = (decks.random_deck(random.Random(seed + game))
+                if pool == "full" else None)
+        result = play_game(players, seed=seed + game, deck=deck)
 
         if result.winner == seat:
             wins += 1
@@ -154,9 +163,11 @@ def evaluate_all(
     opponents: Sequence[str] = ("random", "greedy", "rule"),
     games: int = 400,
     seed: int = 0,
+    pool: str = "vanilla",
 ) -> Dict[str, MatchStats]:
     """依次对三种规则对手评测。"""
-    return {name: evaluate(agent, name, games=games, seed=seed) for name in opponents}
+    return {name: evaluate(agent, name, games=games, seed=seed, pool=pool)
+            for name in opponents}
 
 
 def format_table(stats: Dict[str, MatchStats]) -> str:

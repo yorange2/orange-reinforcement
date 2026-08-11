@@ -32,7 +32,7 @@ def make_args(**overrides):
     args = argparse.Namespace(
         algo="ppo", ppo_epochs=4, clip_ratio=0.2, lr=1e-3, gamma=0.99,
         gae_lambda=0.5, entropy_coef=0.01, value_coef=0.5, clip=5.0,
-        device="cpu",
+        update_chunk=128, device="cpu",
     )
     for k, v in overrides.items():
         setattr(args, k, v)
@@ -126,6 +126,37 @@ class TestUpdate(unittest.TestCase):
             mse_after = F.mse_loss(new_values, target).item()
         self.assertLess(mse_after, mse_before,
                         f"价值头没朝目标靠近：{mse_before:.4f} → {mse_after:.4f}")
+
+    def test_chunked_update_matches_full_batch(self):
+        """分块更新只是省内存，梯度必须与全批一次反传等价。"""
+        import copy
+
+        torch.manual_seed(0)
+        agent, _ = self._collect_steps(n=24)
+        steps = agent.trajectory.steps
+        self.assertGreaterEqual(len(steps), 12, "决策点太少，切不出多块")
+        # 候选数不一样才有 padding，全批与分块的补齐宽度才会不同
+        self.assertGreater(len({s.features.shape[0] for s in steps}), 1,
+                           "所有决策点候选数相同，测不到补齐差异")
+        episodes = [(len(steps), 1.0, 1)]
+
+        net_full = UnifiedNet()
+        net_chunked = copy.deepcopy(net_full)
+        # 用 SGD lr=1 + 单轮：权重增量就是（裁剪后的）梯度本身。Adam 会把
+        # 浮点求和次序的 1e-8 差放大到 lr 量级，测不出真正的数学差异。
+        opt_full = torch.optim.SGD(net_full.parameters(), lr=1.0)
+        opt_chunked = torch.optim.SGD(net_chunked.parameters(), lr=1.0)
+        args_full = make_args(ppo_epochs=1, update_chunk=len(steps))
+        args_chunked = make_args(ppo_epochs=1, update_chunk=5)
+
+        _update(opt_full, net_full, steps, episodes, args_full, "cpu")
+        _update(opt_chunked, net_chunked, steps, episodes, args_chunked, "cpu")
+
+        for (name, a), (_, b) in zip(net_full.named_parameters(),
+                                     net_chunked.named_parameters()):
+            self.assertTrue(torch.allclose(a, b, atol=1e-6),
+                            f"{name} 分块后梯度不一致，最大差 "
+                            f"{(a - b).abs().max().item():.2e}")
 
     def test_short_train_beats_random(self):
         """短训 200 局后应该明显强于随机（v6 的同一个冒烟口径）。"""
