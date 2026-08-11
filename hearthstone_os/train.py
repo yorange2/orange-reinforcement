@@ -281,11 +281,24 @@ def _split_by_env(steps: List[Step], decisions: List) -> List[List[Step]]:
     return out
 
 
+def _chunk_bounds(n: int, size: int) -> List[Tuple[int, int]]:
+    """把 n 步切成 [size, size, ...] 的区间（分块更新用）。"""
+    return [(i, min(i + size, n)) for i in range(0, n, size)]
+
+
 def _update(optimizer, net, steps, episodes, args, device) -> None:
-    batch = make_batch(steps, device)
+    # 分块而不是全批一次前向：make_batch 会把整批补齐成
+    # (步数, 全批最宽候选, FEATURE_DIM)，标准池的大场面上合法动作能到几百，
+    # 850 步 × 几百列 + 反传激活是 GB 级的峰值尖刺（实测把 RSS 顶到 4GB）。
+    # 分块后每块只补到自己的最宽候选，峰值由 --update-chunk 兜住；
+    # 各块损失按步数加权累积，梯度与全批一次反传等价。
+    bounds = _chunk_bounds(len(steps), args.update_chunk)
 
     with torch.no_grad():
-        _, _, old_values = evaluate_batch(net, batch)
+        old_values = torch.cat([
+            evaluate_batch(net, make_batch(steps[a:b], device))[2]
+            for a, b in bounds
+        ])
 
     # GAE 必须按局分别倒序递推，不能跨局——所以这里按 episodes 里的步数切开。
     # 优势只用旧策略的价值算一次，PPO 的多轮更新复用同一份，这是标准做法。
@@ -320,21 +333,26 @@ def _update(optimizer, net, steps, episodes, args, device) -> None:
                 advantage[mask] = seat_adv
 
     epochs = args.ppo_epochs if args.algo == "ppo" else 1
+    total = len(steps)
     for _ in range(epochs):
-        log_prob, entropy, values = evaluate_batch(net, batch)
-
-        if args.algo == "ppo":
-            ratio = torch.exp(log_prob - batch.old_log_probs)
-            clipped = torch.clamp(ratio, 1 - args.clip_ratio, 1 + args.clip_ratio)
-            policy_loss = -torch.min(ratio * advantage, clipped * advantage).mean()
-        else:
-            policy_loss = -(log_prob * advantage).mean()
-
-        value_loss = F.mse_loss(values, target)
-        loss = policy_loss + args.value_coef * value_loss - args.entropy_coef * entropy.mean()
-
         optimizer.zero_grad()
-        loss.backward()
+        for a, b in bounds:
+            chunk = make_batch(steps[a:b], device)
+            log_prob, entropy, values = evaluate_batch(net, chunk)
+            adv = advantage[a:b]
+
+            if args.algo == "ppo":
+                ratio = torch.exp(log_prob - chunk.old_log_probs)
+                clipped = torch.clamp(ratio, 1 - args.clip_ratio, 1 + args.clip_ratio)
+                policy_loss = -torch.min(ratio * adv, clipped * adv).mean()
+            else:
+                policy_loss = -(log_prob * adv).mean()
+
+            value_loss = F.mse_loss(values, target[a:b])
+            loss = (policy_loss + args.value_coef * value_loss
+                    - args.entropy_coef * entropy.mean())
+            # 各项都是块内均值，按块内步数加权后累积 == 全批均值的梯度
+            (loss * ((b - a) / total)).backward()
         torch.nn.utils.clip_grad_norm_(net.parameters(), args.clip)
         optimizer.step()
 
@@ -367,6 +385,9 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
     parser.add_argument("--entropy-coef", type=float, default=0.01, help="熵奖励系数")
     parser.add_argument("--value-coef", type=float, default=0.5, help="价值损失系数")
     parser.add_argument("--clip", type=float, default=5.0, help="梯度裁剪阈值")
+    parser.add_argument("--update-chunk", type=int, default=128,
+                        help="PPO 更新的分块步数（兜住峰值内存；梯度按步数加权"
+                             "累积，与全批一次反传等价）")
     parser.add_argument("--log-every", type=int, default=200, help="多少局打印一次训练胜率")
     parser.add_argument("--eval-every", type=int, default=0, help="多少局评测一次（0=不评）")
     parser.add_argument("--eval-games", type=int, default=200, help="每次评测打多少局")

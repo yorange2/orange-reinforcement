@@ -7,6 +7,7 @@
     python -m hearthstone_os.bench                              # 只比规则对手
     python -m hearthstone_os.bench --model hearthstone_os/models/agent.pt
     python -m hearthstone_os.bench --model ... --no-search      # 模型不带搜索
+    python -m hearthstone_os.bench --model ... --pool full      # 标准池随机组牌评测
 """
 
 from __future__ import annotations
@@ -31,6 +32,9 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--games", type=int, default=600, help="每个组合打多少局（默认 600）")
     parser.add_argument("--seed", type=int, default=999, help="随机种子")
     parser.add_argument("--device", default="cpu")
+    parser.add_argument("--pool", choices=["vanilla", "full"], default="vanilla",
+                        help="评测牌组：vanilla 固定镜像组（默认，与历史表同口径）"
+                             "／full 每局从标准构筑池随机组（两边同构）")
     parser.add_argument("--no-search", action="store_true",
                         help="不给模型加整回合搜索（默认加，M3 回归基准的口径）")
     args = parser.parse_args(argv)
@@ -49,14 +53,16 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     width = max(len(name) for name, _ in contenders) + 2
     header = "".join(f"vs {opponent:<10}" for opponent in OPPONENTS)
-    print(f"每格 {args.games} 局，先后手轮换，随机基准 50%\n")
+    pool_str = "标准池随机组牌" if args.pool == "full" else "vanilla 镜像组"
+    print(f"每格 {args.games} 局，先后手轮换，{pool_str}，随机基准 50%\n")
     print(f"{'选手':<{width}}{header}")
     print("-" * (width + 15 * len(OPPONENTS)))
 
     for name, player in contenders:
         cells = []
         for opponent in OPPONENTS:
-            stats = evaluate(player, opponent, games=args.games, seed=args.seed)
+            stats = evaluate(player, opponent, games=args.games, seed=args.seed,
+                             pool=args.pool)
             cells.append(f"{stats.win_rate * 100:5.1f}%".ljust(15))
         print(f"{name:<{width}}{''.join(cells)}")
 
