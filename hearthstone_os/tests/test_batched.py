@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import unittest
+import unittest.mock
+
+import torch
 
 from .. import decks
 from ..arena import play_game
@@ -76,6 +79,76 @@ class TestBatchedBattle(unittest.TestCase):
 
         with self.assertRaises(ValueError):
             os.battle_batch([1], ["NOT_A_CARD"], "greedy")
+
+
+class TestBatchSampleSteps(unittest.TestCase):
+    """`_batch_sample` 存的 Step 必须是未补齐、独立存储的那一份。"""
+
+    def _decisions(self):
+        b = BatchedEnv(1, decks.vanilla(), seeds=[1], bot="none")
+        # 开局只有 2 个候选，往前走到候选数 > 2 的决策点才逼得出 padding
+        for _ in range(200):
+            legal = b.legal_actions()[0]
+            if len(legal) > 2:
+                break
+            b.step([0])
+        obs = b.observe()[0]
+        self.assertGreater(len(legal), 2, "找不到候选数 > 2 的决策点，测试前提不成立")
+        # 故意让两个决策点的候选数不同，逼出 padding
+        return [(obs, legal[:2], 1.0), (obs, legal, 1.0)]
+
+    def test_features_are_unpadded(self):
+        from ..policy import UnifiedNet, make_batch
+        from ..train import _batch_sample
+
+        decisions = self._decisions()
+        net = UnifiedNet(hidden=32, layers=1)
+        _, steps = _batch_sample(net, decisions, torch.device("cpu"))
+
+        self.assertEqual(len(steps), 2)
+        for step, (_obs, legal, _gf) in zip(steps, decisions):
+            self.assertEqual(step.features.shape[0], len(legal),
+                             "存的是 padded 视图：更新时零行会被当成合法候选")
+        # make_batch 按 shape[0] 铺 mask，行数对了 mask 才对
+        batch = make_batch(steps)
+        self.assertEqual(int(batch.mask[0].sum()), len(decisions[0][1]))
+        self.assertEqual(int(batch.mask[1].sum()), len(decisions[1][1]))
+
+    def test_features_own_their_storage(self):
+        """不能是大批量张量的视图——一个 Step 会把整批钉在内存里（RSS 泄漏）。"""
+        from ..policy import UnifiedNet
+        from ..train import _batch_sample
+
+        net = UnifiedNet(hidden=32, layers=1)
+        _, steps = _batch_sample(net, self._decisions(), torch.device("cpu"))
+        for step in steps:
+            self.assertEqual(step.features.untyped_storage().nbytes(),
+                             step.features.numel() * step.features.element_size())
+
+
+class TestParallelUpdateCadence(unittest.TestCase):
+    def test_no_skipped_updates(self):
+        """一轮里同时完局多局时，更新不能被跳过（跳过 → batch_steps 无界增长）。"""
+        from .. import train as train_mod
+
+        calls: list[int] = []
+        real_update = train_mod._update
+
+        def spy(optimizer, net, steps, episodes, args, device):
+            calls.append(len(episodes))
+            real_update(optimizer, net, steps, episodes, args, device)
+
+        args = train_mod.parse_args(["--episodes", "200", "--parallel", "4",
+                                     "--batch", "2", "--seed", "0", "--quiet"])
+        with unittest.mock.patch.object(train_mod, "_update", spy):
+            train_mod.train_parallel(args)
+
+        per_update = args.batch * args.parallel        # = 8 局/次
+        self.assertGreaterEqual(len(calls), 200 // per_update - 5,
+                                f"更新次数偏少，疑似被跳过：{calls}")
+        # 漏一次更新会让下一批带上两倍的局；留 parallel 局的溢出余量
+        self.assertLessEqual(max(calls), per_update + args.parallel,
+                             f"单次更新带的局数超标，说明前一次被跳过：{calls}")
 
 
 class TestParallelTrainSmoke(unittest.TestCase):

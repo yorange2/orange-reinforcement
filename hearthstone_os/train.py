@@ -124,10 +124,12 @@ def _batch_sample(net, decisions, device):
     dim = FEATURE_DIM
     features = torch.zeros(n, widest, dim, device=device)
     mask = torch.zeros(n, widest, dtype=torch.bool, device=device)
+    rows_per_env: List[torch.Tensor] = []
     for i, (obs, legal, going_first) in enumerate(decisions):
         rows = torch.from_numpy(batch_features(obs, legal, going_first))
         features[i, : rows.shape[0]] = rows
         mask[i, : rows.shape[0]] = True
+        rows_per_env.append(rows)
 
     indices: List[int] = []
     steps: List[Step] = []
@@ -141,7 +143,12 @@ def _batch_sample(net, decisions, device):
             indices.append(index)
             if len(legal) > 1:
                 steps.append(Step(
-                    features=features[i].cpu(),  # 已 detach（no_grad）
+                    # 存**未补齐**的那一份 rows（不是 features[i]）。两个原因：
+                    # 1. features[i] 是 padded 大张量的视图，`.cpu()` 在 CPU 上是
+                    #    空操作，一个 Step 会把整批 (n, widest, dim) 钉在内存里；
+                    # 2. make_batch 按 features.shape[0] 铺 mask，padded 的零行会
+                    #    被当成合法候选，更新时的分布和采样时的不一致。
+                    features=rows_per_env[i],
                     action=index,
                     log_prob=float(log_probs[i]),
                 ))
@@ -187,6 +194,7 @@ def train_parallel(args: argparse.Namespace) -> PolicyAgent:
     batch_episodes: List[Tuple[int, float, int]] = []
     recent_wins: List[int] = []
     episode = 0
+    since_update = 0
     last_logged = -1
     started = time.time()
 
@@ -232,14 +240,19 @@ def train_parallel(args: argparse.Namespace) -> PolicyAgent:
                     batch_steps.extend(trajs[i])
                     batch_episodes.append((len(trajs[i]), reward, seat))
                     trajs[i] = []
+                since_update += 1
                 # 只重开这一局（BatchEnv.reset_one 只换 seed，不影响其他局）
                 seeds[i] = rng.randrange(1 << 30)
                 bots[i] = build_opponent(args.opponent, rng)
                 batch.reset_one(i, seeds[i])
 
-        if episode and episode % (args.batch * n) == 0 and batch_steps:
+        # 用计数器而不是 `episode % (batch*n) == 0`：一轮里可能同时完局多局，
+        # episode 会跳过倍数，漏掉的那次更新会让 batch_steps 一直攒下去
+        # （实测 30k 局训练 RSS 线性涨到 4GB，把机器打崩）。
+        if since_update >= args.batch * n and batch_steps:
             _update(optimizer, net, batch_steps, batch_episodes, args, device)
             batch_steps, batch_episodes = [], []
+            since_update = 0
 
         if (not args.quiet and episode and episode % args.log_every == 0
                 and episode != last_logged):
