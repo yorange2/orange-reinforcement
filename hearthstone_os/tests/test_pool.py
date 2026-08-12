@@ -20,6 +20,17 @@ class TestFullPool(unittest.TestCase):
         self.assertNotIn("GAME_005", pool)
         self.assertFalse(any(cid.endswith("t") for cid in pool))
 
+    def test_pool_excludes_non_collectible(self):
+        """附魔/显式 token（引擎 is_collectible，orange-stone #169）不进构筑池。"""
+        pool = set(decks.full_pool())
+        for cid in ("CORE_EX1_506a", "CORE_CATA_006e",
+                    "CORE_CS2_039e", "CORE_EDR_002e"):
+            self.assertNotIn(cid, pool, f"{cid} 是非收藏卡，不该进构筑池")
+        # 真实卡不受影响（缺 collectible 键的 Vindicator Maraad 不在池里，
+        # 用池内真实卡验证）
+        self.assertIn("CLASSIC_001", pool)   # 自定义 id 经典卡
+        self.assertIn("CORE_KAR_061", pool)  # The Curator（手写扩展卡）
+
     def test_pool_open_flag_excludes_exactly_the_registry(self):
         """D1 开关：include_pool_open=False 恰好剔除注册表里在池内的卡。
 
