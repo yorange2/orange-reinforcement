@@ -105,7 +105,8 @@ def build_deck(ids: list[str]) -> list[str]:
 #: 账本 §14~§28（2026-08-09 扫描各组的 id 数与抽查对照见 `_load_debt_ids()` 注释）。
 #: 引擎侧 PR #165 把 `all_card_ids()` 链上 HANDWRITTEN_EXPANSION_CARDS 后，
 #: 实测 all_card_ids = 1705（716 ALL_CARDS + 989 扩展手写卡），**标准池 =
-#: 1448**（含开放池 35 张；`include_pool_open=False` → 1413）——经典 413 张
+#: 1444**（含开放池 35 张；`include_pool_open=False` → 1409；2026-08-12 再剔
+#: 4 张非收藏卡 CORE_*e 附魔 × 3 + Murloc Scout）——经典 413 张
 #: 保留在构筑池（狂野语义：玩家可组经典卡），但引擎采样窗口已切 is_standard
 #: （D3-1），经典不再被随机池/发现引用（经典退池）。核心卡的简化以 `//!`
 #: 文件头登记（W6/W8 文件头），未用逐卡 "simplified" 标记，故不进入债集合；
@@ -120,8 +121,8 @@ def full_pool(include_pool_open: bool = True) -> list[str]:
 
     池的数据源是 `os.GameEnv.all_card_ids()`（引擎侧 PR #165 起 = ALL_CARDS
     + HANDWRITTEN_EXPANSION_CARDS，实测 1705 个 id；五扩展前缀 EDR/TLC/TIME/
-    CATA/JAIL 全数在列）。2026-08-09 实测：**1448 张**（含开放池 35 张；
-    `include_pool_open=False` → 1413）。经典卡保留在构筑池（狂野语义），但
+    CATA/JAIL 全数在列）。2026-08-09 实测：**1444 张**（含开放池 35 张；
+    `include_pool_open=False` → 1409）。经典卡保留在构筑池（狂野语义），但
     引擎采样窗口已切 is_standard（D3-1，经典退池：不再被随机池/发现引用）。
 
     过滤规则（路线图 §5 风险对策——训练卡池只用已实现且语义一致的卡）：
@@ -143,10 +144,15 @@ def full_pool(include_pool_open: bool = True) -> list[str]:
         pool_open: set[str] = set()
     else:
         pool_open = set(os.GameEnv.pool_open_card_ids())
+    # 引擎侧 is_collectible（orange-stone #169）：ENCHANTMENT 类型 + 显式
+    # token 名单（2026-08-12 实测 4 个：CORE_*e 附魔 × 3 + Murloc Scout）。
+    # 't' 结尾规则之外，附魔卡（'e' 结尾）此前漏进构筑池。
+    non_collectible = set(os.GameEnv.non_collectible_card_ids())
     out = [
         cid for cid in ids
         if cid not in debt
         and cid not in pool_open
+        and cid not in non_collectible
         and not cid.endswith("t")
         and cid != "GAME_005"
     ]
@@ -222,7 +228,7 @@ def _load_debt_ids() -> set[str]:
 def random_deck(rng: "random.Random | None" = None) -> list[str]:
     """从标准构筑池随机组 30 张（M5 套牌构筑逻辑，模型要适应不同对局分布）。
 
-    D3 口径下标准池含五个 2025–2026 扩展（full_pool() 实测 1448 张）。
+    D3 口径下标准池含五个 2025–2026 扩展（full_pool() 实测 1444 张）。
     """
     import random as _random
 
